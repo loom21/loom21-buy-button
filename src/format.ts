@@ -1,5 +1,5 @@
-import type { Locale } from './i18n';
-import type { Store } from './types';
+import { t, type Locale } from './i18n';
+import type { Product, Store } from './types';
 
 export type PriceDisplay = 'fiat' | 'sats' | 'both';
 
@@ -37,6 +37,13 @@ export function formatPrice(
   if (sats == null || sats <= 0) return mode === 'sats' ? '' : fiat;
   const btc = formatSats(sats, locale);
   return mode === 'fiat' ? fiat : mode === 'sats' ? btc : `${fiat} · ${btc}`;
+}
+
+/** One unit as the buyer pays it, with VAT; "from …" for a product whose variants cost different prices. */
+export function productPrice(mode: PriceDisplay, product: Product, vat: Store['vat'], locale: Locale): string {
+  const sats = product.priceSats == null ? null : withVat(product.priceSats, vat);
+  const price = formatPrice(mode, withVat(product.price, vat), product.currency, sats, locale);
+  return price && product.variants?.some(v => v.price > product.price) ? t(locale, 'from', { price }) : price;
 }
 
 /** A whole quantity between 1 and what one line may order. */

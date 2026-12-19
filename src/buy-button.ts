@@ -1,6 +1,6 @@
 import { ApiError, DEFAULT_API_BASE, StorefrontApi } from './api';
 import { loadCheckout } from './checkout-session';
-import { formatPrice, priceDisplay, withVat, type PriceDisplay } from './format';
+import { priceDisplay, productPrice, type PriceDisplay } from './format';
 import { developerHint, errorText, resolveLocale, t, type Locale } from './i18n';
 import { Modal, type ModalHost } from './modal';
 import { getStore } from './store-cache';
@@ -13,7 +13,7 @@ type State = 'loading' | 'ready' | 'error';
 
 /**
  * <loom21-buy-button key="l21_pk_live_…" product="raw-honey-500g">: a Buy button for one Loom21 product, with its
- * checkout in a dialog. Everything lives in its Shadow DOM.
+ * checkout in a dialog, where the buyer also picks a variant when the product has them. Everything lives in its Shadow DOM.
  */
 export class Loom21BuyButton extends HTMLElement implements ModalHost {
   static readonly version = __VERSION__;
@@ -156,10 +156,7 @@ export class Loom21BuyButton extends HTMLElement implements ModalHost {
       if (product.availability.status === 'out_of_stock') label = t(locale, 'soldOut');
       else if (!store.checkoutAvailable || !store.paymentMethods.length) label = t(locale, 'unavailable');
       else enabled = true;
-      if (enabled && this.getAttribute('show-price') !== 'false') {
-        const sats = product.priceSats == null ? null : withVat(product.priceSats, store.vat);
-        info = formatPrice(this.display, withVat(product.price, store.vat), product.currency, sats, locale);
-      }
+      if (enabled && this.getAttribute('show-price') !== 'false') info = productPrice(this.display, product, store.vat, locale);
     }
     this.#button.textContent = label;
     this.#button.disabled = !enabled;

@@ -2,10 +2,11 @@ import { ApiError, type StorefrontApi } from './api';
 import {
   clearCheckout, newIdempotencyKey, Poller, saveCheckout, type SavedCheckout,
 } from './checkout-session';
-import { clampQuantity, formatCountdown, formatFiat, formatPrice, formatSats, withVat, type PriceDisplay } from './format';
+import { clampQuantity, formatCountdown, formatFiat, formatPrice, formatSats, productPrice, withVat, type PriceDisplay } from './format';
 import { errorText, t, type Locale, type TextKey } from './i18n';
 import { escapeHtml as e, qrSvg } from './qr';
 import type { Address, CheckoutStatus, Payment, PaymentMethod, Product, Quote, Store } from './types';
+import { canPick, initialPicks, pickedItem, type Picks } from './variants';
 
 /** What the modal needs from its button. */
 export interface ModalHost {
@@ -39,6 +40,7 @@ const COUNTRIES = 'AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT N
 export class Modal {
   #d: HTMLDialogElement;
   #view: View = 'form';
+  #picks: Picks;
   #qty: number;
   #method: PaymentMethod;
   #shipping: number | null = null;
@@ -56,7 +58,8 @@ export class Modal {
 
   constructor(private readonly h: ModalHost, parent: HTMLElement) {
     const { store, product } = h;
-    this.#qty = clampQuantity(h.quantity, product.availability.maxQuantity);
+    this.#picks = initialPicks(product);
+    this.#qty = clampQuantity(h.quantity, this.#shown.availability.maxQuantity);
     this.#method = store.paymentMethods[0];
     const goods = store.shippingMethods.length && !product.isService;
     if (goods && store.shippingMethods.length === 1) this.#shipping = store.shippingMethods[0].id;
@@ -64,7 +67,7 @@ export class Modal {
     this.#d = document.createElement('dialog');
     this.#d.setAttribute('part', 'modal');
     this.#d.setAttribute('aria-labelledby', 'l21t');
-    const image = product.images[0]?.normal;
+    const image = this.#shown.images[0]?.normal;
     this.#d.innerHTML = `<div class="hd">${image ? `<img src="${e(image)}" alt="">` : ''}<div><h2 id="l21t">${e(product.name)}</h2><p class="sub" id="l21p"></p></div><button type="button" class="x" data-a="close" aria-label="${this.#t('close')}">×</button></div><div class="bd"></div><p class="err" role="alert" style="padding:0 16px 12px"></p>${store.showPoweredBy ? `<p class="ft"><a href="https://loom21.com" target="_blank" rel="noopener">${this.#t('powered')}</a></p>` : ''}`;
     parent.append(this.#d);
 
@@ -129,6 +132,16 @@ export class Modal {
     this.#close();
   }
 
+  /** What is ordered; null while the buyer still has to pick a variant. */
+  get #item(): Product | null {
+    return pickedItem(this.h.product, this.#picks);
+  }
+
+  /** What is on screen: the picked variant, else the product. */
+  get #shown(): Product {
+    return this.#item ?? this.h.product;
+  }
+
   #t = (key: TextKey, params?: Record<string, string | number>) => t(this.h.locale, key, params);
 
   #clear(): void {
@@ -162,7 +175,7 @@ export class Modal {
     const body = this.#d.querySelector<HTMLElement>('.bd')!;
     body.className = view === 'form' ? 'bd' : 'bd cen';
     body.innerHTML = this.#render(view);
-    this.#d.querySelector('#l21p')!.textContent = view === 'form' ? this.#unitPrice() : '';
+    this.#d.querySelector('#l21p')!.textContent = view === 'form' ? this.#unitPrice() : this.#picks.filter(Boolean).join(' / ');
     if (!this.#d.open) this.#d.showModal();
     if (view === 'form') this.#requestQuote(0);
     if (view === 'pay') {
@@ -173,9 +186,35 @@ export class Modal {
   }
 
   #unitPrice(): string {
-    const { product, store, display, locale } = this.h;
-    const sats = product.priceSats == null ? null : withVat(product.priceSats, store.vat);
-    return formatPrice(display, withVat(product.price, store.vat), product.currency, sats, locale);
+    return productPrice(this.h.display, this.#shown, this.h.store.vat, this.h.locale);
+  }
+
+  /** An option's drop-down: what can't be had with the other picks is disabled; the first line takes a pick back. */
+  #optionHtml(at: number): string {
+    const { product } = this.h;
+    const { name, values } = product.options![at];
+    return `<option value="">${e(this.#t('selectOption', { option: name }))}</option>` + values.map(v => {
+      const ok = canPick(product, this.#picks, at, v);
+      return `<option value="${e(v)}"${v === this.#picks[at] ? ' selected' : ''}${ok ? '' : ' disabled'}>${e(v)}${ok ? '' : ` (${this.#t('soldOut')})`}</option>`;
+    }).join('');
+  }
+
+  /** The picked variant's price, photo and stock. The old total goes at once: it was another variant's. */
+  #pick(el: HTMLElement, value: string): void {
+    this.#picks[Number(el.dataset.o)] = value;
+    this.#d.querySelectorAll<HTMLElement>('[data-o]').forEach((select, i) => {
+      if (select !== el) select.innerHTML = this.#optionHtml(i);
+    });
+    const image = this.#shown.images[0];
+    if (image) this.#d.querySelector('img')!.src = image.normal;
+    this.#d.querySelector('#l21p')!.textContent = this.#unitPrice();
+    this.#d.querySelector('.sum')!.textContent = '';
+    const pay = this.#d.querySelector<HTMLButtonElement>('[part=pay]')!;
+    pay.textContent = this.#t('pay');
+    pay.disabled = false; // the last variant's quote may have found it sold out
+    this.#error();
+    this.#setQty(this.#qty);
+    this.#requestQuote(0);
   }
 
   #render(view: View): string {
@@ -184,12 +223,12 @@ export class Modal {
       case 'pay': return this.#payHtml();
       case 'paid': {
         const s = this.#paid!;
-        return `<p class="ok" style="font-size:18px">✓ ${this.#t('paidTitle')}</p><p>${e(this.#t('paid', { order: s.orderNumber ?? '' }))}</p>${s.buyerEmail ? `<p class="sub">${e(this.#t('receiptTo', { email: s.buyerEmail }))}</p>` : ''}<div class="acts" style="width:100%">${web(s.receiptUrl) ? `<a class="btn sec full" href="${e(s.receiptUrl!)}" target="_blank" rel="noopener">${this.#t('receipt')}</a>` : ''}<button type="button" class="btn full" data-a="close">${this.#t('done')}</button></div>`;
+        return `<p class="ok" style="font-size:18px">✓ ${this.#t('paidTitle')}</p><p>${e(this.#t('paid', { order: s.orderNumber ?? '' }))}</p>${s.buyerEmail ? `<p class="sub">${e(this.#t('receiptTo', { email: s.buyerEmail }))}</p>` : ''}<div class="acts">${web(s.receiptUrl) ? `<a class="btn sec full" href="${e(s.receiptUrl!)}" target="_blank" rel="noopener">${this.#t('receipt')}</a>` : ''}<button type="button" class="btn full" data-a="close">${this.#t('done')}</button></div>`;
       }
       case 'expired':
         return `<p style="font-weight:600">${this.#t('expiredTitle')}</p><p class="sub">${this.#t('checkout_expired')}</p><button type="button" class="btn full" data-a="again">${this.#t('startAgain')}</button>`;
       case 'confirm':
-        return `<p style="font-weight:600">${this.#t('cancelTitle')}</p><p class="sub">${this.#t('cancelText')}</p><div class="acts" style="width:100%"><button type="button" class="btn full" data-a="keep">${this.#t('cancelNo')}</button><button type="button" class="btn sec full" data-a="cancel">${this.#t('cancelYes')}</button></div>`;
+        return `<p style="font-weight:600">${this.#t('cancelTitle')}</p><p class="sub">${this.#t('cancelText')}</p><div class="acts"><button type="button" class="btn full" data-a="keep">${this.#t('cancelNo')}</button><button type="button" class="btn sec full" data-a="cancel">${this.#t('cancelYes')}</button></div>`;
     }
   }
 
@@ -197,6 +236,7 @@ export class Modal {
     const { store, product, showQuantity, locale } = this.h;
     const max = product.availability.maxQuantity;
     let html = '<form novalidate class="bd" style="padding:0">';
+    html += this.#picks.map((_, i) => `<label>${e(product.options![i].name)}<select data-o="${i}" required>${this.#optionHtml(i)}</select></label>`).join('');
     if (showQuantity && max > 1)
       html += `<div><span class="sub" id="l21q">${this.#t('quantity')}</span><div class="qty"><button type="button" data-a="dec" aria-label="${this.#t('less')}">−</button><input name="qty" type="number" inputmode="numeric" min="1" max="${max}" value="${this.#qty}" aria-labelledby="l21q"><button type="button" data-a="inc" aria-label="${this.#t('more')}">+</button></div></div>`;
     html += `<label>${this.#t('email')} · ${this.#t('emailHint')}<input name="email" type="email" autocomplete="email" required maxlength="256"></label>`;
@@ -232,9 +272,11 @@ export class Modal {
 
   #onInput(el: HTMLInputElement): void {
     el.removeAttribute('aria-invalid');
-    if (el.name === 'qty') {
+    if (el.dataset.o) {
+      this.#pick(el, el.value);
+    } else if (el.name === 'qty') {
       if (el.value === '') return;
-      this.#qty = clampQuantity(el.value, this.h.product.availability.maxQuantity);
+      this.#qty = clampQuantity(el.value, this.#shown.availability.maxQuantity);
       this.#requestQuote();
     } else if (el.name === 'ship') {
       this.#shipping = el.value ? Number(el.value) : null;
@@ -246,18 +288,23 @@ export class Modal {
   }
 
   #setQty(qty: number): void {
-    this.#qty = clampQuantity(qty, this.h.product.availability.maxQuantity);
+    const max = this.#shown.availability.maxQuantity;
+    this.#qty = clampQuantity(qty, max);
     const input = this.#d.querySelector<HTMLInputElement>('[name=qty]');
-    if (input) input.value = String(this.#qty);
+    if (!input) return;
+    input.max = String(max);
+    input.value = String(this.#qty);
   }
 
-  /** POST /quotes, 300 ms after the last change. Only the newest answer is shown. */
+  /** POST /quotes, 300 ms after the last change, once there is something to order. Only the newest answer is shown. */
   #requestQuote(delay = 300): void {
     clearTimeout(this.#quoteTimer);
+    const seq = ++this.#quoteSeq;
+    const item = this.#item;
+    if (!item) return;
     this.#quoteTimer = setTimeout(async () => {
-      const seq = ++this.#quoteSeq;
       try {
-        const quote = await this.h.api.quote({ items: [{ productId: this.h.product.id, quantity: this.#qty }], shippingMethodId: this.#shipping });
+        const quote = await this.h.api.quote({ items: [{ productId: item.id, quantity: this.#qty }], shippingMethodId: this.#shipping });
         if (seq !== this.#quoteSeq || this.#view !== 'form') return;
         this.#quote = quote;
         const over = quote.warnings.find(w => w.code === 'quantity_over_max');
@@ -352,7 +399,7 @@ export class Modal {
       ? { line1: this.#value('line1'), line2: this.#value('line2'), city: this.#value('city'), postcode: this.#value('postcode'), country: this.#value('country') }
       : undefined;
     const body = {
-      items: [{ productId: product.id, quantity: this.#qty }],
+      items: [{ productId: this.#item!.id, quantity: this.#qty }],
       shippingMethodId: this.#shipping,
       buyer: { email: this.#value('email'), name: this.#value('name') || undefined, shippingAddress: address },
     };
@@ -409,16 +456,16 @@ export class Modal {
     const other = store.paymentMethods.length > 1 && p ? `<button type="button" class="lnk" data-a="other">${this.#t('otherWay')}</button>` : '';
     const countdown = `<p class="sub"><span class="cd" aria-hidden="true"></span><span class="sr" aria-live="polite"></span></p><p class="sub">${this.#t('waiting')}</p>`;
     if (!p) // choose a method (first try failed, "Pay another way", or the invoice ran out before a reload)
-      return `<p>${formatFiat(this.#checkout!.total, this.#checkout!.currency, locale)}</p><div class="acts" style="width:100%">${store.paymentMethods.map(m => `<button type="button" class="btn${m === this.#method ? '' : ' sec'} full" data-a="pay" data-m="${m}">${this.#t('payWith')} ${this.#t(m)}</button>`).join('')}</div>${countdown}`;
+      return `<p>${formatFiat(this.#checkout!.total, this.#checkout!.currency, locale)}</p><div class="acts">${store.paymentMethods.map(m => `<button type="button" class="btn${m === this.#method ? '' : ' sec'} full" data-a="pay" data-m="${m}">${this.#t('payWith')} ${this.#t(m)}</button>`).join('')}</div>${countdown}`;
 
     if (p.method === 'lightning' && p.bolt11) {
       const invoice = p.bolt11.toUpperCase();
-      return `<div class="qrb cen"><p class="sub">${this.#t('scan')}</p><div class="qr">${qrSvg('LIGHTNING:' + invoice, this.#t('qr'))}</div></div><div class="acts" style="width:100%"><a class="btn full" href="lightning:${e(p.bolt11)}">${this.#t('openWallet')}</a><button type="button" class="btn sec full" data-a="copy" data-v="${e(p.bolt11)}">${this.#t('copy')}</button></div>${countdown}${other}`;
+      return `<div class="qrb cen"><p class="sub">${this.#t('scan')}</p><div class="qr">${qrSvg('LIGHTNING:' + invoice, this.#t('qr'))}</div></div><div class="acts"><a class="btn full" href="lightning:${e(p.bolt11)}">${this.#t('openWallet')}</a><button type="button" class="btn sec full" data-a="copy" data-v="${e(p.bolt11)}">${this.#t('copy')}</button></div>${countdown}${other}`;
     }
     if (p.method === 'onchain' && p.onchainAddress) {
       const amount = p.amountSats ? formatSats(p.amountSats, locale) : '';
       const uri = /^bitcoin:/i.test(p.bip21 ?? '') ? p.bip21! : 'bitcoin:' + p.onchainAddress;
-      return `<div class="qrb cen"><p class="sub">${e(this.#t('scanOnchain', { amount }))}</p><div class="qr">${qrSvg(uri, this.#t('qrOnchain'))}</div><p class="mono">${e(p.onchainAddress)}</p></div><div class="acts" style="width:100%"><a class="btn full" href="${e(uri)}">${this.#t('openWallet')}</a><button type="button" class="btn sec full" data-a="copy" data-v="${e(p.onchainAddress)}">${this.#t('copyAddress')}</button></div>${countdown}${other}`;
+      return `<div class="qrb cen"><p class="sub">${e(this.#t('scanOnchain', { amount }))}</p><div class="qr">${qrSvg(uri, this.#t('qrOnchain'))}</div><p class="mono">${e(p.onchainAddress)}</p></div><div class="acts"><a class="btn full" href="${e(uri)}">${this.#t('openWallet')}</a><button type="button" class="btn sec full" data-a="copy" data-v="${e(p.onchainAddress)}">${this.#t('copyAddress')}</button></div>${countdown}${other}`;
     }
     // Card, or a processor that gave only its pay page: the page is in another tab, we poll here.
     const url = web(p.hostedPaymentUrl);
