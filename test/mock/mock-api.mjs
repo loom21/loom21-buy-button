@@ -17,6 +17,7 @@ export const MOCK_KEY = 'l21_pk_test_demo';
  * given instead of the demo pages' addresses.
  *
  * The T-shirt is a group with variants: M / Black is sold out, L / Black isn't made, and only a variant can be ordered.
+ * The mug is a group without a photo of its own: only its blue variant has one.
  */
 export function createMockApi(options = {}) {
   const o = { payAfterPolls: Infinity, expireAfterPolls: Infinity, ...options };
@@ -54,9 +55,9 @@ export function createMockApi(options = {}) {
     id, optionValues, code: `TS-${id}`, price, priceSats: price * SATS_PER_EUR, priceTiers: [], images,
     availability: { status: quantity ? 'in_stock' : 'out_of_stock', quantity: null, maxQuantity: Math.min(quantity, max) },
   });
-  const group = (id, slug, name, options, variants) => ({
+  const group = (id, slug, name, options, variants, images = [image('honey')]) => ({
     id, slug, name, isService: false, price: Math.min(...variants.map(v => v.price)), priceSats: Math.min(...variants.map(v => v.priceSats)),
-    currency: 'EUR', images: [image('honey')], availability: variants.map(v => v.availability).sort((a, b) => b.maxQuantity - a.maxQuantity)[0],
+    currency: 'EUR', images, availability: variants.map(v => v.availability).sort((a, b) => b.maxQuantity - a.maxQuantity)[0],
     options, variants, selectedVariantId: null,
   });
   const groups = [
@@ -68,6 +69,10 @@ export function createMockApi(options = {}) {
       variant(105, ['L', 'White'], 20, 10),
     ]),
     group(110, 'one-size-cap', 'Cap', [{ name: 'Size', values: ['One size'] }], [variant(111, ['One size'], 15, 5)]),
+    group(120, 'mug', 'Mug', [{ name: 'Colour', values: ['Blue', 'Red'] }], [
+      variant(121, ['Blue'], 12, 1, [image('candle')]),
+      variant(122, ['Red'], 12, 1),
+    ], []),
   ];
   // By its own id a variant is a product without variants, under its full name and its group's slug.
   const variants = groups.flatMap(g => g.variants.map(({ optionValues, ...v }) => ({

@@ -56,8 +56,8 @@ const texts = {
   startAgain: ['Start again', 'Започни отново'],
   cancelTitle: ['Cancel this order?', 'Да се откаже ли поръчката?'],
   cancelText: [
-    'If you have already paid, keep the order: it updates as soon as the payment arrives.',
-    'Ако вече сте платили, запазете поръчката: тя се обновява веднага щом плащането пристигне.',
+    'Already paid? Keep the order: it updates when the payment arrives.',
+    'Вече платихте? Запазете поръчката: тя се обновява, щом плащането пристигне.',
   ],
   cancelYes: ['Cancel order', 'Откажи поръчката'],
   cancelNo: ['Keep order', 'Запази поръчката'],
@@ -86,12 +86,12 @@ const texts = {
     'Имате незавършени поръчки. Завършете или откажете някоя, или опитайте след няколко минути.',
   ],
   reservation_limit: [
-    'Too many orders are waiting for payment right now. Please try again in a few minutes.',
-    'В момента твърде много поръчки чакат плащане. Моля, опитайте след няколко минути.',
+    'Too many orders are waiting for payment. Please try again in a few minutes.',
+    'Твърде много поръчки чакат плащане. Моля, опитайте след няколко минути.',
   ],
   too_many_payment_attempts: [
-    'Too many payment attempts for this order. Please start again.',
-    'Твърде много опити за плащане на тази поръчка. Моля, започнете отново.',
+    'Too many payment attempts. Please start again.',
+    'Твърде много опити за плащане. Моля, започнете отново.',
   ],
   payment_method_unavailable: [
     'This payment method is not available. Please choose another.',
@@ -140,7 +140,7 @@ export function developerHint(error: ApiError, origin: string, product: string):
     case 'invalid_key':
       return 'Loom21: the publishable key is missing, revoked or for a disabled storefront. Copy the current key from Settings → Storefronts → Developer.';
     case 'not_found':
-      return `Loom21: product "${product}" isn't published on this storefront. Publish it in Products → Storefront, and check its slug.`;
+      return `Loom21: product "${product}" isn't on this storefront. Check its slug, or publish it in Products → Storefront.`;
     default:
       return null;
   }

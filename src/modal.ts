@@ -6,7 +6,7 @@ import { clampQuantity, formatCountdown, formatFiat, formatPrice, formatSats, pr
 import { errorText, t, type Locale, type TextKey } from './i18n';
 import { escapeHtml as e, qrSvg } from './qr';
 import type { Address, CheckoutStatus, Payment, PaymentMethod, Product, Quote, Store } from './types';
-import { canPick, initialPicks, pickedItem, type Picks } from './variants';
+import { canPick, initialPicks, largestQuantity, pickedItem, sameValue, type Picks } from './variants';
 
 /** What the modal needs from its button. */
 export interface ModalHost {
@@ -67,8 +67,8 @@ export class Modal {
     this.#d = document.createElement('dialog');
     this.#d.setAttribute('part', 'modal');
     this.#d.setAttribute('aria-labelledby', 'l21t');
-    const image = this.#shown.images[0]?.normal;
-    this.#d.innerHTML = `<div class="hd">${image ? `<img src="${e(image)}" alt="">` : ''}<div><h2 id="l21t">${e(product.name)}</h2><p class="sub" id="l21p"></p></div><button type="button" class="x" data-a="close" aria-label="${this.#t('close')}">×</button></div><div class="bd"></div><p class="err" role="alert" style="padding:0 16px 12px"></p>${store.showPoweredBy ? `<p class="ft"><a href="https://loom21.com" target="_blank" rel="noopener">${this.#t('powered')}</a></p>` : ''}`;
+    this.#d.innerHTML = `<div class="hd"><img alt=""><div><h2 id="l21t">${e(product.name)}</h2><p class="sub" id="l21p"></p></div><button type="button" class="x" data-a="close" aria-label="${this.#t('close')}">×</button></div><div class="bd"></div><p class="err" role="alert" style="padding:0 16px 12px"></p>${store.showPoweredBy ? `<p class="ft"><a href="https://loom21.com" target="_blank" rel="noopener">${this.#t('powered')}</a></p>` : ''}`;
+    this.#showImage();
     parent.append(this.#d);
 
     this.#d.addEventListener('click', ev => {
@@ -195,7 +195,7 @@ export class Modal {
     const { name, values } = product.options![at];
     return `<option value="">${e(this.#t('selectOption', { option: name }))}</option>` + values.map(v => {
       const ok = canPick(product, this.#picks, at, v);
-      return `<option value="${e(v)}"${v === this.#picks[at] ? ' selected' : ''}${ok ? '' : ' disabled'}>${e(v)}${ok ? '' : ` (${this.#t('soldOut')})`}</option>`;
+      return `<option value="${e(v)}"${sameValue(v, this.#picks[at]) ? ' selected' : ''}${ok ? '' : ' disabled'}>${e(v)}${ok ? '' : ` (${this.#t('soldOut')})`}</option>`;
     }).join('');
   }
 
@@ -205,16 +205,28 @@ export class Modal {
     this.#d.querySelectorAll<HTMLElement>('[data-o]').forEach((select, i) => {
       if (select !== el) select.innerHTML = this.#optionHtml(i);
     });
-    const image = this.#shown.images[0];
-    if (image) this.#d.querySelector('img')!.src = image.normal;
+    this.#showImage();
     this.#d.querySelector('#l21p')!.textContent = this.#unitPrice();
     this.#d.querySelector('.sum')!.textContent = '';
     const pay = this.#d.querySelector<HTMLButtonElement>('[part=pay]')!;
     pay.textContent = this.#t('pay');
-    pay.disabled = false; // the last variant's quote may have found it sold out
+    pay.disabled = false; // the last variant's quote may have found it sold out; no pick is made while busy (#lockPicks)
     this.#error();
     this.#setQty(this.#qty);
     this.#requestQuote(0);
+  }
+
+  /** The header photo: the shown item's, hidden when it has none. */
+  #showImage(): void {
+    const src = this.#shown.images[0]?.normal;
+    const img = this.#d.querySelector('img')!;
+    img.hidden = !src;
+    if (src) img.src = src;
+  }
+
+  /** Locks the option drop-downs while a checkout is being made, so what is ordered is what the header shows. */
+  #lockPicks(locked: boolean): void {
+    this.#d.querySelectorAll<HTMLSelectElement>('[data-o]').forEach(select => (select.disabled = locked));
   }
 
   #render(view: View): string {
@@ -234,10 +246,10 @@ export class Modal {
 
   #formHtml(): string {
     const { store, product, showQuantity, locale } = this.h;
-    const max = product.availability.maxQuantity;
+    const max = this.#shown.availability.maxQuantity;
     let html = '<form novalidate class="bd" style="padding:0">';
     html += this.#picks.map((_, i) => `<label>${e(product.options![i].name)}<select data-o="${i}" required>${this.#optionHtml(i)}</select></label>`).join('');
-    if (showQuantity && max > 1)
+    if (showQuantity && largestQuantity(product) > 1) // shown for every variant if any one can be had more than once
       html += `<div><span class="sub" id="l21q">${this.#t('quantity')}</span><div class="qty"><button type="button" data-a="dec" aria-label="${this.#t('less')}">−</button><input name="qty" type="number" inputmode="numeric" min="1" max="${max}" value="${this.#qty}" aria-labelledby="l21q"><button type="button" data-a="inc" aria-label="${this.#t('more')}">+</button></div></div>`;
     html += `<label>${this.#t('email')} · ${this.#t('emailHint')}<input name="email" type="email" autocomplete="email" required maxlength="256"></label>`;
     html += `<label>${this.#t('name')}<input name="name" autocomplete="name" maxlength="200"></label>`;
@@ -368,6 +380,7 @@ export class Modal {
     this.#error();
     const button = this.#d.querySelector<HTMLButtonElement>('[part=pay]');
     if (button) button.disabled = true;
+    this.#lockPicks(true);
     try {
       if (!this.#checkout) await this.#createCheckout();
       const payment = await this.h.api.pay(this.#checkout!.token, method);
@@ -389,6 +402,7 @@ export class Modal {
     } finally {
       this.#busy = false;
       if (button?.isConnected) button.disabled = false;
+      this.#lockPicks(false);
     }
   }
 

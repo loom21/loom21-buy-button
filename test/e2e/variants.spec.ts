@@ -95,3 +95,38 @@ test('the only variant is picked already; the picker speaks Bulgarian', async ({
   await expect(dialog(page).getByLabel('Size').locator('option').first()).toHaveText('Изберете Size');
   await expect(dialog(page).getByLabel('Colour').locator('option[value=Black]')).toHaveText('Black (Изчерпан)');
 });
+
+test("a group without a photo shows each variant's own, and none for a variant without", async ({ page }) => {
+  await setup(page, noShipping, button('', 'mug'));
+  await page.getByRole('button', { name: 'Buy now' }).click();
+  const photo = dialog(page).locator('.hd > img');
+  const colour = dialog(page).getByLabel('Colour');
+  await expect(photo).toBeHidden();
+  await colour.selectOption('Blue');
+  await expect(photo).toHaveAttribute('src', /candle/);
+  await expect(dialog(page).getByRole('button', { name: 'Pay €14.40' })).toBeVisible(); // the quote still comes
+  await colour.selectOption('Red');
+  await expect(photo).toBeHidden();
+  await expect(dialog(page).getByRole('button', { name: 'Pay €14.40' })).toBeVisible();
+});
+
+test('the options are locked while the checkout is made, and Pay stays off', async ({ page }) => {
+  const api = await setup(page, noShipping, button('', 't-shirt'));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => (release = resolve));
+  await page.route('**/checkouts', async route => {
+    await held;
+    await route.fallback();
+  });
+  await page.getByRole('button', { name: 'Buy now' }).click();
+  await fillForm(page);
+  await dialog(page).getByLabel('Size').selectOption('S');
+  await dialog(page).getByLabel('Colour').selectOption('White');
+  await dialog(page).getByRole('button', { name: 'Pay €24.00' }).click();
+  await expect(dialog(page).getByLabel('Size')).toBeDisabled();
+  await expect(dialog(page).getByLabel('Colour')).toBeDisabled();
+  await expect(dialog(page).locator('[part=pay]')).toBeDisabled();
+  release();
+  await expect(dialog(page).getByText('S / White')).toBeVisible();
+  expect(requests(api, 'POST', '/checkouts')[0].body).toMatchObject({ items: [{ productId: 101 }] });
+});

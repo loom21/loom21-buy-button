@@ -3,7 +3,7 @@ import { ApiError } from '../../src/api';
 import { productPrice } from '../../src/format';
 import { errorText } from '../../src/i18n';
 import type { Product, ProductImage, ProductVariant } from '../../src/types';
-import { canPick, initialPicks, pickedItem } from '../../src/variants';
+import { canPick, initialPicks, largestQuantity, pickedItem } from '../../src/variants';
 
 const photo = (name: string): ProductImage => ({ thumb: name, normal: name, large: name });
 const variant = (id: number, optionValues: string[], price: number, stock: number, images: ProductImage[] = []): ProductVariant => ({
@@ -58,6 +58,30 @@ describe('a product with variants', () => {
     const one = { ...shirt, options: [{ name: 'Size', values: ['S'] }], variants: [variant(1, ['S'], 20, 5)] };
     expect(initialPicks(one)).toEqual(['S']);
     expect(pickedItem(one, initialPicks(one))!.id).toBe(1);
+  });
+
+  it('starts on the only variant there is, spelled as the option lists it', () => {
+    const one = { ...shirt, options: [{ name: 'Size', values: ['One Size'] }], variants: [variant(1, ['one size'], 20, 5)] };
+    expect(initialPicks(one)).toEqual(['One Size']);
+    expect(pickedItem(one, initialPicks(one))!.id).toBe(1);
+  });
+
+  it("picks nothing when the only variant's values don't match the options", () => {
+    const short = { ...shirt, variants: [variant(1, ['S'], 20, 5)] };
+    expect(pickedItem(short, initialPicks(short))).toBeNull();
+    expect(initialPicks({ ...shirt, options: [{ name: 'Size', values: ['S'] }], variants: [variant(1, ['XL'], 20, 5)] })).toEqual(['']);
+  });
+
+  it('has nothing to pick, and does not throw, when the API sends options without variants', () => {
+    const bare = { ...shirt, variants: undefined };
+    expect(initialPicks(bare)).toEqual(['', '']);
+    expect(canPick(bare, ['', ''], 0, 'S')).toBe(false);
+    expect(pickedItem(bare, ['S', 'White'])).toBeNull();
+  });
+
+  it('can be ordered as many times as its most plentiful variant', () => {
+    expect(largestQuantity({ ...shirt, availability: { status: 'in_stock', quantity: null, maxQuantity: 1 } })).toBe(8);
+    expect(largestQuantity(simple)).toBe(10);
   });
 
   it('rules out what is sold out or not made with the other picks', () => {
