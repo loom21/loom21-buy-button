@@ -44,6 +44,23 @@ export interface Availability {
   maxQuantity: number;
 }
 
+/** An option of a product with variants (Size) and its values, in the merchant's order. */
+export interface ProductOption {
+  name: string;
+  values: string[];
+}
+
+/** One variant (M / Red): `id` is the productId to order, `optionValues` its value for each of the product's options. */
+export interface ProductVariant {
+  id: number;
+  optionValues: string[];
+  price: number;
+  priceSats?: number | null;
+  availability: Availability;
+  /** Empty when it has none of its own: the product's are shown. */
+  images: ProductImage[];
+}
+
 export interface Product {
   id: number;
   slug: string;
@@ -56,6 +73,12 @@ export interface Product {
   currency: string;
   images: ProductImage[];
   availability: Availability;
+  /**
+   * Both empty without variants (an API from before them sends neither). With them, `price` is the cheapest variant's and
+   * only a variant's id can be ordered. A variant asked for by its own id comes as a product without variants.
+   */
+  options?: ProductOption[];
+  variants?: ProductVariant[];
 }
 
 export interface CartItem {
@@ -69,7 +92,7 @@ export interface QuoteRequest {
 }
 
 export interface QuoteWarning {
-  code: 'product_unavailable' | 'quantity_over_max' | 'out_of_stock' | 'shipping_method_unknown' | string;
+  code: 'product_unavailable' | 'variant_required' | 'quantity_over_max' | 'out_of_stock' | 'shipping_method_unknown' | string;
   productId: number | null;
   message: string;
 }

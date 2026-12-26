@@ -46,14 +46,14 @@ legend{font-size:13px;color:var(--mu);margin-bottom:4px;padding:0}
 .sum div{display:flex;justify-content:space-between;gap:12px}
 .sum .tot{font-weight:600;font-size:16px}
 .err{color:var(--er);margin:0;font-size:14px}
-.err:empty{display:none}
+.err:empty,.sum:empty{display:none}
 .ok{color:var(--ok);font-weight:600}
 .qr{background:#fff;padding:8px;border-radius:8px;width:min(280px,100%);justify-self:center}
 .qr svg{display:block;width:100%;height:auto}
 .cen{text-align:center;justify-items:center}
 .qrb{display:grid;gap:8px;width:100%}
 .lnk{background:none;border:0;color:var(--fg);text-decoration:underline;cursor:pointer;padding:8px;font-size:14px}
-.acts{display:grid;gap:8px}
+.acts{display:grid;gap:8px;width:100%}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;word-break:break-all;color:var(--mu)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .ft{padding:0 16px 14px;text-align:center;font-size:12px;color:var(--mu)}

@@ -15,6 +15,9 @@ export const MOCK_KEY = 'l21_pk_test_demo';
  * failFirst: that many requests are answered 503 first. paymentSeconds: how long a payment (invoice) lives, 15 minutes
  * when not set. rateLimitPolls: that many status polls are answered 429 with Retry-After: 5. hostedUrl / receiptUrl:
  * given instead of the demo pages' addresses.
+ *
+ * The T-shirt is a group with variants: M / Black is sold out, L / Black isn't made, and only a variant can be ordered.
+ * The mug is a group without a photo of its own: only its blue variant has one.
  */
 export function createMockApi(options = {}) {
   const o = { payAfterPolls: Infinity, expireAfterPolls: Infinity, ...options };
@@ -48,6 +51,35 @@ export function createMockApi(options = {}) {
   }));
   const SATS_PER_EUR = 1100;
 
+  const variant = (id, optionValues, price, quantity, images = []) => ({
+    id, optionValues, code: `TS-${id}`, price, priceSats: price * SATS_PER_EUR, priceTiers: [], images,
+    availability: { status: quantity ? 'in_stock' : 'out_of_stock', quantity: null, maxQuantity: Math.min(quantity, max) },
+  });
+  const group = (id, slug, name, options, variants, images = [image('honey')]) => ({
+    id, slug, name, isService: false, price: Math.min(...variants.map(v => v.price)), priceSats: Math.min(...variants.map(v => v.priceSats)),
+    currency: 'EUR', images, availability: variants.map(v => v.availability).sort((a, b) => b.maxQuantity - a.maxQuantity)[0],
+    options, variants, selectedVariantId: null,
+  });
+  const groups = [
+    group(100, 't-shirt', 'T-shirt', [{ name: 'Size', values: ['S', 'M', 'L'] }, { name: 'Colour', values: ['White', 'Black'] }], [
+      variant(101, ['S', 'White'], 20, 10),
+      variant(102, ['S', 'Black'], 25, 3, [image('candle')]),
+      variant(103, ['M', 'White'], 20, 10),
+      variant(104, ['M', 'Black'], 25, 0),
+      variant(105, ['L', 'White'], 20, 10),
+    ]),
+    group(110, 'one-size-cap', 'Cap', [{ name: 'Size', values: ['One size'] }], [variant(111, ['One size'], 15, 5)]),
+    group(120, 'mug', 'Mug', [{ name: 'Colour', values: ['Blue', 'Red'] }], [
+      variant(121, ['Blue'], 12, 1, [image('candle')]),
+      variant(122, ['Red'], 12, 1),
+    ], []),
+  ];
+  // By its own id a variant is a product without variants, under its full name and its group's slug.
+  const variants = groups.flatMap(g => g.variants.map(({ optionValues, ...v }) => ({
+    ...g, ...v, name: `${g.name} — ${optionValues.join(' / ')}`, images: v.images.length ? v.images : g.images, options: [], variants: [],
+  })));
+  products.push(...variants);
+
   const json = (status, body, headers = {}) => ({ status, headers: { 'Content-Type': 'application/json', ...headers }, body });
   const problem = (status, code, extra = {}) => ({
     status,
@@ -59,6 +91,10 @@ export function createMockApi(options = {}) {
     const lines = [];
     const warnings = [];
     for (const item of items ?? []) {
+      if (groups.some(g => g.id === item.productId)) {
+        warnings.push({ code: 'variant_required', productId: item.productId, message: 'Choose an option for this product first.' });
+        continue;
+      }
       const p = products.find(x => x.id === item.productId);
       if (!p || p.availability.status === 'out_of_stock') {
         warnings.push({ code: 'product_unavailable', productId: item.productId, message: 'Not available.' });
@@ -99,7 +135,7 @@ export function createMockApi(options = {}) {
 
     let m = path.match(/^\/products\/([^/]+)$/);
     if (method === 'GET' && m) {
-      const p = products.find(x => x.slug === decodeURIComponent(m[1]) || String(x.id) === m[1]);
+      const p = [...groups, ...products].find(x => x.slug === decodeURIComponent(m[1]) || String(x.id) === m[1]);
       return p ? json(200, p) : problem(404, 'not_found');
     }
 
@@ -117,6 +153,7 @@ export function createMockApi(options = {}) {
       }
       if (!body.buyer?.email?.includes('@')) return problem(422, 'validation_failed', { errors: { 'buyer.Email': ['The Email field is not a valid e-mail address.'] } });
       const quote = price(body.items, body.shippingMethodId);
+      if (quote.warnings.some(w => w.code === 'variant_required')) return problem(422, 'variant_required');
       const token = `chk_mock${state.next++}`;
       const checkout = {
         checkoutToken: token, checkoutId: crypto.randomUUID(), status: 'awaiting_payment', orderNumber: null,

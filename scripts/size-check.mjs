@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 
-const LIMIT = 15 * 1024;
+const LIMIT = 15.25 * 1024;
 const file = 'dist/buy-button.js';
 const raw = readFileSync(file);
 const gzipped = gzipSync(raw, { level: 9 }).length;

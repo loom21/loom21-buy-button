@@ -15,7 +15,7 @@ One line of HTML that sells a [Loom21](https://loom21.com) product on any websit
 - **Your data:** every sale is a normal Loom21 order, which you can export like any other.
 - **Your integration:** MIT licensed, on the public [Storefront API](https://app.loom21.com/storefront/v1/openapi.json). Fork it or host the script yourself.
 - **Private:** no cookies, no analytics, no third-party requests. The only calls go to the Storefront API.
-- **Small:** one file, under 15 KB gzipped, no dependencies.
+- **Small:** one file, about 15 KB gzipped, no dependencies.
 
 ## Quickstart
 
@@ -31,7 +31,7 @@ Loom21 builds the snippet for you, with a live preview: **Buy button for your we
 | Attribute | Required | Default | Notes |
 |---|---|---|---|
 | `key` | yes | | Publishable key, `l21_pk_live_…` |
-| `product` | yes | | Product slug or id |
+| `product` | yes | | Product slug or id, or the id of one variant (see [Sizes and colours](#sizes-and-colours)) |
 | `label` | no | "Buy now" / "Купи" | Button text |
 | `quantity` | no | `1` | Starting quantity |
 | `show-quantity` | no | `true` | Quantity stepper in the checkout, up to what one order may take |
@@ -43,6 +43,15 @@ Loom21 builds the snippet for you, with a live preview: **Buy button for your we
 | `api-base` | no | `https://app.loom21.com/storefront/v1` | For a self-hosted Loom21 or staging |
 
 Prices are shown with VAT when the shop charges it. Bitcoin amounts are indicative until the payment is opened.
+
+## Sizes and colours
+
+From version 1.1 the button sells products with variants (sizes, colours, materials):
+
+- **Point `product` at the product** (its slug or id): the checkout asks for each option first, then shows that variant's price, photo and stock. Combinations that are sold out or not made can't be picked. Under the button the price reads "from €24.00" when variants cost different prices.
+- **Point `product` at one variant's id** to sell only that one, without a choice.
+
+Versions 1.0.x can sell one variant by its id, but not a product that has variants.
 
 ## Events
 
@@ -83,7 +92,7 @@ Parts: `button` (the Buy button) and `modal` (the checkout dialog).
 ## How the checkout works
 
 1. On page load the button reads the shop (`GET /store`, once per key per page) and the product. Out of stock shows "Sold out"; a shop that isn't taking orders shows "Currently unavailable".
-2. The checkout asks for an email (for the receipt), a name, the quantity, the delivery method when the shop has more than one, and an address when that method needs one. The total is priced by the API (`POST /quotes`).
+2. The checkout asks for the size, colour or other options when the product has variants, an email (for the receipt), a name, the quantity, the delivery method when the shop has more than one, and an address when that method needs one. The total is priced by the API (`POST /quotes`).
 3. **Pay** holds the stock (`POST /checkouts`) and opens the payment:
    - **Lightning**: a QR code, "Open in wallet" and Copy, with the time left.
    - **On-chain**: a QR code, the address and the amount.
@@ -131,7 +140,7 @@ npm run demo        # http://localhost:5173/demo/ with a mock API
 npm test            # unit tests (vitest)
 npx playwright install chromium
 npm run test:e2e    # end-to-end tests against the mock API
-npm run build       # dist/, fails over 15 KB gzipped
+npm run build       # dist/, fails over 15.25 KB gzipped
 ```
 
 To try a real Loom21 account (a local one too), run `npm run demo` and open `demo/real.html` with the key, the product and the API in the address. Payments there are real, and `http://localhost:5173` must be in the storefront's Allowed websites:
@@ -144,7 +153,7 @@ The QR code encoder is our own (`src/qr.ts`), to stay within the size budget. It
 
 ### Releasing
 
-1. Set the version in `package.json`, commit it to `main` and wait for CI to pass.
+1. Set the version in `package.json`, describe it in `CHANGELOG.md`, commit both to `main` and wait for CI to pass.
 2. Tag it and push the tag:
 
    ```bash
