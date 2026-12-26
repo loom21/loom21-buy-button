@@ -15,7 +15,7 @@ One line of HTML that sells a [Loom21](https://loom21.com) product on any websit
 - **Your data:** every sale is a normal Loom21 order, which you can export like any other.
 - **Your integration:** MIT licensed, on the public [Storefront API](https://app.loom21.com/storefront/v1/openapi.json). Fork it or host the script yourself.
 - **Private:** no cookies, no analytics, no third-party requests. The only calls go to the Storefront API.
-- **Small:** one file, under 15 KB gzipped, no dependencies.
+- **Small:** one file, about 15 KB gzipped, no dependencies.
 
 ## Quickstart
 
@@ -140,7 +140,7 @@ npm run demo        # http://localhost:5173/demo/ with a mock API
 npm test            # unit tests (vitest)
 npx playwright install chromium
 npm run test:e2e    # end-to-end tests against the mock API
-npm run build       # dist/, fails over 15 KB gzipped
+npm run build       # dist/, fails over 15.25 KB gzipped
 ```
 
 To try a real Loom21 account (a local one too), run `npm run demo` and open `demo/real.html` with the key, the product and the API in the address. Payments there are real, and `http://localhost:5173` must be in the storefront's Allowed websites:

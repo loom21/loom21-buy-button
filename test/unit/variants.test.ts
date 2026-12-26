@@ -106,6 +106,14 @@ describe('productPrice', () => {
     expect(productPrice('sats', { ...shirt, priceSats: null }, noVat, 'en')).toBe('');
   });
 
+  it('is taken from the variants in stock: a sold-out cheaper one is no "from" price', () => {
+    const stock = (prices: [number, number][]) =>
+      ({ ...shirt, variants: prices.map(([price, n], i) => variant(i + 1, ['S', String(i)], price, n)) });
+    expect(productPrice('both', stock([[20, 0], [24, 3], [26, 1]]), noVat, 'en')).toBe('from €24.00 · 24,000 sats');
+    expect(productPrice('fiat', stock([[20, 0], [24, 0], [26, 1]]), noVat, 'en')).toBe('€26.00'); // only one price to have
+    expect(productPrice('fiat', stock([[24, 0], [20, 0]]), noVat, 'en')).toBe('from €20.00'); // none in stock: all of them
+  });
+
   it('adds VAT', () => {
     expect(productPrice('fiat', shirt, { charged: true, rate: 20 }, 'en')).toBe('from €24.00');
   });

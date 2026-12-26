@@ -39,11 +39,18 @@ export function formatPrice(
   return mode === 'fiat' ? fiat : mode === 'sats' ? btc : `${fiat} · ${btc}`;
 }
 
-/** One unit as the buyer pays it, with VAT; "from …" for a product whose variants cost different prices. */
+/**
+ * One unit as the buyer pays it, with VAT; "from …" for a product whose variants cost different prices. For a group the
+ * price is that of its cheapest variant in stock (the API's group price counts sold-out ones too), or of all its
+ * variants when none is in stock.
+ */
 export function productPrice(mode: PriceDisplay, product: Product, vat: Store['vat'], locale: Locale): string {
-  const sats = product.priceSats == null ? null : withVat(product.priceSats, vat);
-  const price = formatPrice(mode, withVat(product.price, vat), product.currency, sats, locale);
-  return price && product.variants?.some(v => v.price > product.price) ? t(locale, 'from', { price }) : price;
+  const all = product.variants ?? [];
+  const inStock = all.filter(v => v.availability.status !== 'out_of_stock');
+  const [item = product, ...dearer] = [...(inStock[0] ? inStock : all)].sort((a, b) => a.price - b.price);
+  const sats = product.priceSats == null || item.priceSats == null ? null : withVat(item.priceSats, vat);
+  const price = formatPrice(mode, withVat(item.price, vat), product.currency, sats, locale);
+  return price && dearer.some(v => v.price > item.price) ? t(locale, 'from', { price }) : price;
 }
 
 /** A whole quantity between 1 and what one line may order. */

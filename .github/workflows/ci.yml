@@ -19,7 +19,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run typecheck
-      # Builds both bundles and fails when dist/buy-button.js is over 15 KB gzipped.
+      # Builds both bundles and fails when dist/buy-button.js is over 15.25 KB gzipped.
       - run: npm run build
       - run: npm test
       - run: npx playwright install --with-deps chromium

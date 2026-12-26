@@ -2,7 +2,7 @@
 
 ## 1.1.0
 
-- **Products with variants** (sizes, colours, materials). When `product` is a product with variants, the checkout shows a drop-down for each option, and the order takes the variant the buyer picked, at its own price, stock and photo. A combination that is sold out or not made is disabled and marked "Sold out". The price reads "from …" while variants at different prices are still open.
+- **Products with variants** (sizes, colours, materials). When `product` is a product with variants, the checkout shows a drop-down for each option, and the order takes the variant the buyer picked, at its own price, stock and photo. A combination that is sold out or not made is disabled and marked "Sold out". The price reads "from …" while variants at different prices are still open, and starts at the cheapest variant in stock.
 - A variant's own id in `product` sells that one variant without a picker, as in 1.0.x. Products without variants work as before.
 - New text for the API's `variant_required`, in English and Bulgarian.
 - The npm package exports the types `ProductOption` and `ProductVariant`; `Product` has `options` and `variants`.
